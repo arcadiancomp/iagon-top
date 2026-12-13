@@ -1061,6 +1061,7 @@ def draw_ui(
     max_width: int,
     g: Dict[str, str],
     c: Dict[str, int],
+    force_redraw: bool = False,
 ) -> int:
     stdscr.erase()
     max_y, max_x = stdscr.getmaxyx()
@@ -1463,6 +1464,8 @@ def draw_ui(
             for li, ln in enumerate(lines[start_i:end_i]):
                 draw_journal_line(stdscr, cur_y + 1 + li, ox + 2, inner_w, ln, redact, c)
 
+    if force_redraw:
+        stdscr.redrawwin()
     stdscr.noutrefresh()
     curses.doupdate()
     return clamped
@@ -1596,6 +1599,7 @@ def run_tui(
     last_sec = -1
     spin_idx = 0
     dirty = True
+    last_full_redraw = time.monotonic()
 
     try:
         while True:
@@ -1611,11 +1615,16 @@ def run_tui(
             if snap is not None:
                 if is_polling:
                     spin_idx += 1
+                now_mono = time.monotonic()
+                force_redraw = (now_mono - last_full_redraw) >= 60.0
                 log_scroll = draw_ui(
                     stdscr, targets, snap, selected, cur_iv,
                     is_polling, is_paused, next_poll_at, spin_idx,
                     log_scroll, warn_only, show_all_logs, redact, max_width, g, c,
+                    force_redraw=force_redraw,
                 )
+                if force_redraw:
+                    last_full_redraw = now_mono
                 last_ver = ver
                 last_sec = now_sec
                 dirty = False
@@ -1672,7 +1681,13 @@ def run_tui(
                     shared["paused"] = not shared["paused"]
                 wake_event.set()
                 dirty = True
+            elif ch == 12:  # Ctrl+L: hard full-screen redraw
+                stdscr.clearok(True)
+                last_full_redraw = time.monotonic()
+                dirty = True
             elif ch in (ord("r"), ord("R")):
+                stdscr.clearok(True)
+                last_full_redraw = time.monotonic()
                 with lock:
                     shared["paused"] = False
                 wake_event.set()
